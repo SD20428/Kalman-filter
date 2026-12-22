@@ -1,0 +1,8 @@
+# ASCII only: pip on Korean Windows decodes this file as cp949.
+numpy>=1.26,<3
+
+# Tests only
+pytest>=8
+filterpy==1.4.5
+scipy>=1.11,<2
+matplotlib>=3.8,<4
