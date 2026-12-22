@@ -8,6 +8,7 @@ from urllib.request import urlopen
 import pytest
 
 import compare
+import study
 import server as app
 from sensors import SCENARIOS
 
@@ -82,3 +83,31 @@ def test_busy_port_is_skipped(base):
     second = app.open_server([busy, 0])
     assert second.server_port != busy
     second.server_close()
+
+
+def test_study_description(base):
+    with urlopen(base + "/api/study") as response:
+        data = json.load(response)
+    assert [c["key"] for c in data["cases"]] == list(study.CASES)
+    assert {c["fix"] for c in data["cases"]} < {v["key"] for v in data["variants"]}
+
+
+@pytest.mark.parametrize("key", list(study.CASES))
+def test_study_run(base, key):
+    data = post(base + "/api/study/run", {"case": key, "severity": study.CASES[key].default})
+    assert set(data["results"]) == {*study.VARIANTS, *study.REFERENCES}
+    assert len(data["residual"]) == len(data["time"])
+
+
+def test_study_repeats(base):
+    sweep = post(base + "/api/study/sweep", {"case": "outlier"})
+    assert [r["severity"] for r in sweep] == sorted(r["severity"] for r in sweep) and len(sweep) == 7
+    assert len(post(base + "/api/study/matrix", {"gate": 3})) == 2 * len(study.CASES)
+
+
+@pytest.mark.parametrize("body", [b"[]", {"case": "none"}, {"case": "drift", "severity": "x"},
+                                  b'{"gate": Infinity}', {"seed": -1}])
+def test_bad_study_requests(base, body):
+    with pytest.raises(HTTPError) as error:
+        post(base + "/api/study/run", body)
+    assert error.value.code == 400

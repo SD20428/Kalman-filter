@@ -35,8 +35,8 @@ export class TimeChart {
   }
 
   // series: [{ values, color, width }] 또는 점으로 그릴 { values, color, dots: true }
-  setData({ time, series, min, max }) {
-    this.data = { time, series, min, max };
+  setData({ time, series, min, max, guides = [] }) {
+    this.data = { time, series, min, max, guides };
   }
 
   indexAt(clientX) {
@@ -49,7 +49,7 @@ export class TimeChart {
 
   draw(last, hover) {
     if (!this.data) return;
-    const { time, series, min, max } = this.data;
+    const { time, series, min, max, guides } = this.data;
     const { context: c, width, height } = prepare(this.canvas);
     const bottom = height - MARGIN.bottom, right = width - MARGIN.right;
     const end = time[time.length - 1];
@@ -72,6 +72,16 @@ export class TimeChart {
     for (const tick of ticks(0, end, 6)) {
       c.fillText(tick.value === 0 ? "0초" : tick.label, x(tick.value), height - 9);
     }
+
+    c.strokeStyle = color("muted");
+    c.setLineDash([4, 4]);
+    for (const guide of guides) {
+      c.beginPath();
+      c.moveTo(MARGIN.left, y(guide));
+      c.lineTo(right, y(guide));
+      c.stroke();
+    }
+    c.setLineDash([]);
 
     c.save();
     c.beginPath();
@@ -105,6 +115,47 @@ export class TimeChart {
       c.stroke();
     }
   }
+}
+
+// 원인의 크기(x)에 따른 평균 오차. lines: [{ values, color, width }]
+export function drawSweep(canvas, xs, lines, hover) {
+  const { context: c, width, height } = prepare(canvas);
+  const bottom = height - MARGIN.bottom, right = width - MARGIN.right;
+  const max = Math.max(...lines.flatMap((l) => l.values)) * 1.08;
+  const first = xs[0], end = xs[xs.length - 1];
+  const x = (v) => MARGIN.left + 6 + ((v - first) / (end - first)) * (right - MARGIN.left - 12);
+  const y = (v) => bottom - (v / max) * (bottom - MARGIN.top);
+  c.strokeStyle = color("line");
+  c.fillStyle = color("muted");
+  c.textBaseline = "middle";
+  c.textAlign = "right";
+  for (const tick of ticks(0, max, 5)) {
+    c.beginPath();
+    c.moveTo(MARGIN.left, y(tick.value));
+    c.lineTo(right, y(tick.value));
+    c.stroke();
+    c.fillText(tick.label, MARGIN.left - 8, y(tick.value));
+  }
+  c.textAlign = "center";
+  for (const tick of ticks(first, end, 6)) c.fillText(tick.label, x(tick.value), height - 9);
+  for (const line of lines) {
+    c.strokeStyle = c.fillStyle = line.color;
+    c.lineWidth = line.width;
+    c.beginPath();
+    line.values.forEach((v, i) => c.lineTo(x(xs[i]), y(v)));
+    c.stroke();
+    line.values.forEach((v, i) => {
+      c.beginPath();
+      c.arc(x(xs[i]), y(v), line.width + (i === hover ? 4 : 2), 0, 2 * Math.PI);
+      c.fill();
+    });
+  }
+}
+
+export function sweepIndexAt(canvas, count, clientX) {
+  const box = canvas.getBoundingClientRect();
+  const share = (clientX - box.left - MARGIN.left) / (box.width - MARGIN.left - MARGIN.right);
+  return Math.min(count - 1, Math.max(0, Math.round(share * (count - 1))));
 }
 
 // 지금까지 나온 노이즈의 분포. 세로축은 노이즈 그래프와 같다.

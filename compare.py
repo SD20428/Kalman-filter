@@ -36,8 +36,11 @@ def make_filters(scenario, params, seed) -> dict:
     }
 
 
-def run_filter(sensor_filter, recording) -> tuple[np.ndarray, float]:
-    """(추정값, 한 스텝의 평균 연산 시간 µs). 실제값은 필터에 전달하지 않는다."""
+def run_filter(sensor_filter, recording, observe=None) -> tuple[np.ndarray, float]:
+    """(추정값, 한 스텝의 평균 연산 시간 µs). 실제값은 필터에 전달하지 않는다.
+
+    observe(k) 를 주면 매 스텝 뒤에 부른다. 연산 시간에는 들어가지 않는다.
+    """
     rates = (0.5 * (recording.rate[1:] + recording.rate[:-1])).tolist()
     measurements = recording.measurement.tolist()
     estimate = np.empty(len(measurements))
@@ -49,6 +52,8 @@ def run_filter(sensor_filter, recording) -> tuple[np.ndarray, float]:
         sensor_filter.step(rates[k - 1], measurements[k])
         elapsed += perf_counter() - start
         estimate[k] = sensor_filter.value
+        if observe:
+            observe(k)
     return estimate, 1e6 * elapsed / (len(measurements) - START_SAMPLES)
 
 

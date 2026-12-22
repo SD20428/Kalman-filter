@@ -171,8 +171,9 @@ def _gps() -> Scenario:
                            rate_noise=(0.2, 3), bias=(0.2, 2), drift=(0, 1), alpha=0.97))
 
 
-def _thermistor() -> Scenario:
-    truth, rate = _sines(85.0, (52.0, 60.0, -np.pi / 2), (4.0, 13.0, 0.0))
+def thermistor(swing: float = 52.0) -> Scenario:
+    """swing: 85 °C 를 중심으로 온도가 오르내리는 폭. 클수록 센서의 휘어진 특성이 드러난다."""
+    truth, rate = _sines(85.0, (swing, 60.0, -np.pi / 2), (swing / 13, 13.0, 0.0))
     supply, beta, reference = 3.3, 3950.0, 298.15  # V, K, 25 °C. 분압 저항은 25 °C 저항과 같다
 
     def ratio(x):
@@ -202,7 +203,7 @@ def _thermistor() -> Scenario:
                            rate_noise=(0.3, 5), bias=(0.5, 5), drift=(0, 5), alpha=0.98))
 
 
-SCENARIOS = {scenario.key: scenario for scenario in (_tilt(), _ultrasonic(), _gps(), _thermistor())}
+SCENARIOS = {scenario.key: scenario for scenario in (_tilt(), _ultrasonic(), _gps(), thermistor())}
 
 
 def _stream(seed: int, name: str) -> np.random.Generator:

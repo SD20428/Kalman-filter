@@ -3,80 +3,96 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>센서 노이즈 비교</title>
+<title>칼만 필터 성능 저하 분석</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
-  <h1>센서 노이즈 비교</h1>
-  <nav id="scenarios" aria-label="센서 선택"></nav>
+  <h1>칼만 필터 성능 저하 분석</h1>
+  <nav id="cases" aria-label="저하 원인 선택"></nav>
+  <a href="/compare.html">알고리즘 5개 비교</a>
 </header>
 
 <p id="message" role="alert" hidden></p>
 
 <main>
   <section class="intro">
-    <h2 id="situation"></h2>
-    <p id="story"></p>
+    <h2 id="title"></h2>
+    <p id="effect"></p>
+    <p class="assumption">깨지는 KF의 가정: <span id="assumption"></span></p>
   </section>
 
-  <aside aria-label="노이즈와 필터 설정">
+  <aside aria-label="실험 설정">
     <form id="controls"></form>
     <div class="buttons">
       <button type="button" id="reset">기본값으로</button>
-      <button type="button" id="quiet">노이즈 모두 끄기</button>
+      <button type="button" id="reseed">노이즈 새로 뽑기</button>
     </div>
   </aside>
 
   <div class="charts">
-    <div class="player">
-      <button type="button" id="play">재생</button>
-      <input type="range" id="playhead" min="0" max="1" step="0.001" value="1" aria-label="재생 위치">
-      <output id="clock"></output>
-      <button type="button" id="reseed">노이즈 새로 뽑기</button>
-    </div>
-
-    <section>
-      <h3 id="noise-title"></h3>
-      <div class="noise-row">
-        <canvas id="noise" class="short" role="img"></canvas>
-        <canvas id="histogram" class="short" role="img"></canvas>
-      </div>
-    </section>
-
     <section>
       <h3 id="estimate-title"></h3>
       <p class="legend" id="legend"></p>
-      <canvas id="estimate" class="tall" role="img"></canvas>
+      <canvas id="estimate" class="tall" role="img" aria-label="실제값, 센서값, KF별 추정값. 수치는 아래 표에 있습니다"></canvas>
+    </section>
+    <section>
+      <h3 id="error-title"></h3>
+      <canvas id="error" class="middle" role="img" aria-label="시간에 따른 KF별 추정 오차"></canvas>
     </section>
 
     <section>
-      <h3 id="error-title"></h3>
-      <canvas id="error" class="middle" role="img"></canvas>
+      <h3>2. 원인 진단: 표준 KF의 잔차</h3>
+      <p class="fine">잔차는 KF의 예측과 측정의 차이를 예상 크기로 나눈 값입니다. KF의 가정이 맞으면 0을 중심으로 고르게 퍼지고, 점선(±4)을 거의 넘지 않습니다.</p>
+      <canvas id="residual" class="middle" role="img" aria-label="시간에 따른 표준화 잔차"></canvas>
+      <p id="diagnosis" class="result"></p>
+      <div class="scroll"><table>
+        <thead><tr><th scope="col">잔차에서 보는 신호</th><th scope="col">측정값</th><th scope="col">기준</th><th scope="col">의심되는 원인</th></tr></thead>
+        <tbody id="signals"></tbody>
+      </table></div>
+      <p class="fine">신호 여러 개가 기준을 넘으면 비선형, 이상치, 드리프트 순으로 먼저 해당하는 원인을 고릅니다. 이상치나 비선형이 다른 신호까지 키울 수 있기 때문입니다.</p>
+    </section>
+
+    <section>
+      <h3>3. 개선 전후 비교</h3>
+      <p id="summary" class="result"></p>
+      <div class="scroll"><table>
+        <thead><tr>
+          <th scope="col">필터</th><th scope="col">RMSE</th><th scope="col" aria-hidden="true"></th>
+          <th scope="col">표준 KF 대비</th><th scope="col">최대 오차</th><th scope="col">연산 시간</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+      <p class="fine">배경색이 있는 행이 이 원인에 맞춘 개선입니다. EKF, UKF, Particle은 비교용이며 기본 설정 그대로입니다. 오차는 처음 10% 구간을 뺀 값입니다. 여기 숫자는 한 번의 결과라 우연에 좌우되므로, 순위는 아래의 30회 반복으로 판단하세요.</p>
     </section>
 
     <section>
       <div class="table-head">
-        <h3>알고리즘 비교</h3>
-        <button type="button" id="repeat"></button>
+        <h3 id="sweep-title"></h3>
+        <button type="button" id="sweep-run"></button>
       </div>
-      <div class="scroll">
-        <table>
-          <thead><tr>
-            <th scope="col">알고리즘</th><th scope="col">RMSE</th><th scope="col" aria-hidden="true"></th>
-            <th scope="col">MAE</th><th scope="col">최대 오차</th><th scope="col">연산 시간</th>
-            <th scope="col" id="repeat-head"></th>
-          </tr></thead>
-          <tbody id="rows"></tbody>
-        </table>
+      <div id="sweep-area" hidden>
+        <p class="legend" id="sweep-legend"></p>
+        <canvas id="sweep" class="tall" role="img" aria-label="원인의 크기에 따른 KF별 평균 RMSE"></canvas>
+        <p class="fine" id="sweep-axis"></p>
       </div>
-      <p id="note"></p>
-      <p class="fine">오차는 처음 10% 구간을 뺀 값입니다. 연산 시간은 Python으로 한 스텝을 계산하는 데 걸린 시간입니다.</p>
+    </section>
+
+    <section>
+      <div class="table-head">
+        <h3>5. 모든 원인과 개선의 조합</h3>
+        <button type="button" id="matrix-run"></button>
+      </div>
+      <p class="fine">맞지 않는 개선을 썼을 때의 부작용까지 확인합니다. 원인의 크기는 기본값을 씁니다.</p>
+      <div class="scroll" id="matrix-area" hidden><table>
+        <thead><tr id="matrix-head"></tr></thead>
+        <tbody id="matrix"></tbody>
+      </table></div>
     </section>
   </div>
 </main>
 <div id="tooltip" hidden></div>
-<script type="module" src="app.js"></script>
+<script type="module" src="study.js"></script>
 </body>
 </html>

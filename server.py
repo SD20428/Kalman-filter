@@ -14,12 +14,16 @@ from pathlib import Path
 import numpy as np
 
 import compare
+import study
 from sensors import SCENARIOS
 
 WEB = Path(__file__).resolve().parent / "web"
 FILES = {  # 여기 적힌 파일만 내보낸다
     "/": ("index.html", "text/html"),
-    "/app.js": ("app.js", "text/javascript"),
+    "/study.js": ("study.js", "text/javascript"),
+    "/compare.html": ("compare.html", "text/html"),
+    "/compare.js": ("compare.js", "text/javascript"),
+    "/common.js": ("common.js", "text/javascript"),
     "/chart.js": ("chart.js", "text/javascript"),
     "/style.css": ("style.css", "text/css"),
 }
@@ -43,23 +47,52 @@ def describe() -> dict:
     }
 
 
+def describe_study() -> dict:
+    cases = [{k: v for k, v in vars(case).items() if k != "build"}
+             | {"unit": SCENARIOS[case.scenario].value_unit, "value_label": SCENARIOS[case.scenario].value_label}
+             for case in study.CASES.values()]
+    named = lambda items: [{"key": k, "name": n} for k, n in items.items()]
+    return {"cases": cases, "variants": named(study.VARIANTS), "references": named(study.REFERENCES),
+            "settings": study.SETTINGS, "thresholds": study.THRESHOLDS, "runs": study.RUNS}
+
+
+def _number(given: dict, key: str, default: float, minimum: float, maximum: float) -> float:
+    value = float(given.get(key, default))
+    if not math.isfinite(value):
+        raise ValueError(key)
+    return min(max(value, minimum), maximum)
+
+
+def _seed(data: dict) -> int:
+    seed = int(data.get("seed", 0))
+    if not 0 <= seed < 2**32:
+        raise ValueError("seed")
+    return seed
+
+
+def parse_study(body: bytes) -> tuple[str, float, int, dict[str, float]]:
+    """(원인, 크기, 시드, 개선형 KF 설정)."""
+    try:
+        data = json.loads(body)
+        case = study.CASES[data.get("case", "outlier")]
+        severity = _number(data, "severity", case.default, case.clean, case.maximum)
+        settings = {s["key"]: _number(data, s["key"], s["default"], s["minimum"], s["maximum"])
+                    for s in study.SETTINGS}
+        return case.key, severity, _seed(data), settings
+    except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as error:
+        raise BadRequest("요청 형식이 올바르지 않습니다") from error
+
+
 def parse(body: bytes) -> tuple[str, dict[str, float], int]:
     """요청을 검증하고 슬라이더 범위로 자른다. 빠진 값은 기본값을 쓴다."""
     try:
         data = json.loads(body)
         scenario = SCENARIOS[data["scenario"]]
-        given, seed = data.get("params", {}), int(data.get("seed", 0))
-        params = {}
-        for control in scenario.controls:
-            value = float(given.get(control.key, control.default))
-            if not math.isfinite(value):
-                raise ValueError(control.key)
-            params[control.key] = min(max(value, control.minimum), control.maximum)
+        given = data.get("params", {})
+        params = {c.key: _number(given, c.key, c.default, c.minimum, c.maximum) for c in scenario.controls}
+        return scenario.key, params, _seed(data)
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as error:
         raise BadRequest("요청 형식이 올바르지 않습니다") from error
-    if not 0 <= seed < 2**32:
-        raise BadRequest("시드는 0 이상 2^32 미만이어야 합니다")
-    return scenario.key, params, seed
 
 
 def to_json(value):
@@ -84,6 +117,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path == "/api/scenarios":
             self._json(describe())
+        elif self.path == "/api/study":
+            self._json(describe_study())
         elif self.path in FILES:
             name, content_type = FILES[self.path]
             self._send(200, (WEB / name).read_bytes(), content_type)
@@ -91,19 +126,36 @@ class Handler(BaseHTTPRequestHandler):
             self._json({"error": "없는 주소입니다"}, 404)
 
     def do_POST(self) -> None:
-        if self.path not in ("/api/run", "/api/repeat"):
+        handler = {"/api/run": self._run, "/api/repeat": self._repeat, "/api/study/run": self._study_run,
+                   "/api/study/sweep": self._study_sweep, "/api/study/matrix": self._study_matrix}.get(self.path)
+        if handler is None:
             return self._json({"error": "없는 주소입니다"}, 404)
         try:
-            length = int(self.headers.get("Content-Length", 0))
+            length = int(self.headers.get("Content-Length") or 0)
             if not 0 < length <= MAX_BODY:
                 raise BadRequest("요청 크기가 올바르지 않습니다")
-            key, params, seed = parse(self.rfile.read(length))
-        except ValueError as error:  # BadRequest 포함
+            result = handler(self.rfile.read(length))
+        except BadRequest as error:
             return self._json({"error": str(error)}, 400)
-        if self.path == "/api/run":
-            self._json(compare.run(key, params, seed))
-        else:
-            self._json(compare.run_repeated(key, params, REPEATS, self.server.pool))
+        self._json(result)
+
+    def _run(self, body: bytes) -> dict:
+        return compare.run(*parse(body))
+
+    def _repeat(self, body: bytes) -> dict:
+        key, params, _ = parse(body)
+        return compare.run_repeated(key, params, REPEATS, self.server.pool)
+
+    def _study_run(self, body: bytes) -> dict:
+        case, severity, seed, settings = parse_study(body)
+        return study.run(case, severity, seed, **settings)
+
+    def _study_sweep(self, body: bytes) -> list[dict]:
+        case, _, _, settings = parse_study(body)
+        return study.sweep(case, self.server.pool, **settings)
+
+    def _study_matrix(self, body: bytes) -> list[dict]:
+        return study.matrix(self.server.pool, **parse_study(body)[3])
 
     def log_message(self, *args) -> None:
         """요청마다 로그를 남기지 않는다. 오류는 표준 오류로 나온다."""

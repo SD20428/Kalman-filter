@@ -1,6 +1,6 @@
 import { TimeChart, color, drawHistogram } from "./chart.js";
+import { $, api, cell, format, largest, legendItem, placeTooltip, rowHeader, showError, tooltipLine } from "./common.js";
 
-const $ = (id) => document.getElementById(id);
 const GROUPS = { measurement: "측정 센서 노이즈", rate: "변화율 센서 노이즈", filter: "알고리즘 설정" };
 // 결과가 같은 필터의 선이 겹쳐도 모두 보이도록 먼저 그리는 선을 굵게 한다
 const WIDTHS = { complementary: 2, kalman: 6, ekf: 4, ukf: 2, particle: 2 };
@@ -13,28 +13,6 @@ const state = {
   meta: null, scenario: null, params: {}, seed: 0, data: null, visible: {}, repeated: null,
   playhead: 1, playing: false, hover: null, request: 0, noiseRange: 1,
 };
-
-function format(value) {
-  const size = Math.abs(value);
-  return value.toFixed(size >= 100 ? 1 : size >= 1 ? 2 : size >= 0.1 ? 3 : 4);
-}
-
-function showError(text) {
-  $("message").textContent = text;
-  $("message").hidden = !text;
-}
-
-async function api(path, body) {
-  let response;
-  try {
-    response = await fetch(path, body && { method: "POST", body: JSON.stringify(body) });
-  } catch {
-    throw new Error("Python 서버에 연결할 수 없습니다. server.py가 실행 중인지 확인하세요.");
-  }
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error);
-  return data;
-}
 
 const requestBody = () => ({ scenario: state.scenario.key, params: state.params, seed: state.seed });
 
@@ -62,24 +40,11 @@ function computeSoon() {
 
 // ---------- 그래프 ----------
 
-const largest = (values, from = 0) => {
-  let result = 0;
-  for (let i = from; i < values.length; i++) result = Math.max(result, Math.abs(values[i]));
-  return result;
-};
-
 const errorOf = (key) => state.data.results[key].estimate.map((v, i) => v - state.data.truth[i]);
 
 function renderLegend(shown) {
-  const item = (name, background, className = "") => {
-    const span = document.createElement("span"), key = document.createElement("i");
-    key.className = className;
-    key.style.background = background;
-    span.append(key, name);
-    return span;
-  };
-  $("legend").replaceChildren(item("실제값", "var(--ink)"), item("센서값", "var(--dot)", "dot"),
-    ...shown.map((a) => item(a.name, `var(--${a.key})`)));
+  $("legend").replaceChildren(legendItem("실제값", "var(--ink)"), legendItem("센서값", "var(--dot)", "dot"),
+    ...shown.map((a) => legendItem(a.name, `var(--${a.key})`)));
 }
 
 function updateSeries() {
@@ -138,20 +103,6 @@ function play() {
 }
 
 // ---------- 표 ----------
-
-function cell(row, text, className) {
-  const td = row.insertCell();
-  td.textContent = text;
-  if (className) td.className = className;
-  return td;
-}
-
-function rowHeader(row, content) {
-  const th = document.createElement("th");
-  th.scope = "row";
-  th.append(content);
-  row.append(th);
-}
 
 function repeatedText(key) {
   const value = state.repeated?.[key];
@@ -336,26 +287,14 @@ function showTooltip(event, chart) {
   if (tooltip.hidden) return;
 
   const { time, truth, sensor_value, results } = state.data;
-  const line = (name, value, swatchColor) => {
-    const row = document.createElement("div");
-    const swatch = document.createElement("span");
-    swatch.className = "swatch";
-    swatch.style.background = swatchColor;
-    const number = document.createElement("b");
-    number.textContent = `${format(value)} ${state.scenario.value_unit}`;
-    row.append(swatch, name, number);
-    return row;
-  };
+  const line = (name, value, swatch) => tooltipLine(name, `${format(value)} ${state.scenario.value_unit}`, swatch);
   const heading = document.createElement("div");
   heading.textContent = `${time[index].toFixed(2)}초`;
   tooltip.replaceChildren(
     heading, line("실제값", truth[index], "var(--ink)"), line("센서값", sensor_value[index], "var(--dot)"),
     ...state.meta.algorithms.filter((a) => state.visible[a.key])
       .map((a) => line(a.name, results[a.key].estimate[index], `var(--${a.key})`)));
-  const left = event.clientX + 16 + tooltip.offsetWidth > window.innerWidth
-    ? event.clientX - 16 - tooltip.offsetWidth : event.clientX + 16;
-  tooltip.style.left = `${Math.max(4, left)}px`;
-  tooltip.style.top = `${Math.min(event.clientY + 12, window.innerHeight - tooltip.offsetHeight - 4)}px`;
+  placeTooltip(event);
 }
 
 function hideTooltip() {
