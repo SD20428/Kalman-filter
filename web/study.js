@@ -61,7 +61,8 @@ function updateSeries() {
   $("legend").replaceChildren(legendItem("실제값", "var(--ink)"), legendItem("센서값", "var(--dot)", "dot"),
     ...shown().map((v) => legendItem(v.name, `var(--${v.key})`)));
 
-  const low = Math.min(...truth), high = Math.max(...truth), pad = (high - low) * 0.2;
+  // 축은 원인별로 고정한다. 슬라이더를 움직일 때 커지고 작아지는 것이 그대로 보인다
+  const [low, high] = state.case.value_range, pad = (high - low) * 0.2;
   charts.estimate.setData({
     time, min: low - pad, max: high + pad,
     series: [
@@ -75,7 +76,8 @@ function updateSeries() {
   const errors = shown().map((v) => ({
     values: results[v.key].estimate.map((e, i) => e - truth[i]), color: color(v.key), width: width(v.key),
   }));
-  const range = Math.max(...errors.map((e) => largest(e.values, from)), 0) * 1.1 || 1;
+  // 고정 범위를 넘는 오차는 잘리지 않도록 그때만 축을 넓힌다
+  const range = Math.max(state.case.error_limit, ...errors.map((e) => largest(e.values, from) * 1.05));
   charts.error.setData({ time, min: -range, max: range, series: errors });
 
   charts.residual.setData({
@@ -116,10 +118,10 @@ function renderDiagnosis() {
 function renderResults() {
   const { results } = state.data, { unit, fix } = state.case;
   const base = results.kalman.rmse;
-  const worst = Math.max(...Object.values(results).map((r) => r.rmse));
   $("summary").textContent =
     `${variant(fix).name}를 쓰면 RMSE가 ${format(base)} ${unit}에서 ${format(results[fix].rmse)} ${unit}로 바뀝니다.`;
   $("rows").replaceChildren();
+  $("bar-note").textContent = `막대는 ${state.case.rmse_limit} ${unit}에서 끝까지 찹니다. 그보다 큰 값은 숫자로 확인하세요.`;
   for (const { key, name } of [...state.meta.variants, ...state.meta.references]) {
     const row = $("rows").insertRow();
     const isVariant = Boolean(variant(key));
@@ -144,7 +146,7 @@ function renderResults() {
     }
     cell(row, `${format(results[key].rmse)} ${unit}`);
     const bar = document.createElement("i");
-    bar.style.width = `${worst ? (100 * results[key].rmse) / worst : 0}%`;
+    bar.style.width = `${Math.min(100, (100 * results[key].rmse) / state.case.rmse_limit)}%`;
     bar.style.background = isVariant ? `var(--${key})` : "var(--dot)";
     cell(row, "", "bar").append(bar);
     cell(row, key === "kalman" ? "기준" : changeText(results[key].rmse, base));

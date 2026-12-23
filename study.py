@@ -43,6 +43,8 @@ class Case:
     maximum: float
     step: float
     default: float
+    error_limit: float  # 화면의 오차 축 범위. 원인이 최대일 때의 표준 KF 오차에 맞춘다
+    rmse_limit: float  # 화면의 RMSE 막대가 끝까지 차는 값
     build: Callable[[float], tuple[Scenario, dict]]
 
 
@@ -71,14 +73,23 @@ def _nonlinear(severity):
 CASES = {case.key: case for case in (
     Case("outlier", "이상치", "ultrasonic", "초음파 거리 센서", "측정 노이즈는 가우시안이라 크게 튀는 값이 거의 없다",
          "반사파가 다른 물체를 거쳐 돌아와 거리가 갑자기 멀게 측정된다.", "robust",
-         "이상치 빈도", "%", 0, 20, 1, 6, _outlier),
+         "이상치 빈도", "%", 0, 20, 1, 6, 40, 18, _outlier),
     Case("drift", "빠른 드리프트", "tilt", "기울기 센서", "자이로 바이어스는 아주 천천히 변한다",
          "자이로의 바이어스가 KF의 예상보다 빨리 변해 추정이 뒤처진다.", "drift",
-         "드리프트 속도", "°/s/분", 0, 40, 1, 20, _drift),
+         "드리프트 속도", "°/s/분", 0, 40, 1, 20, 8, 6, _drift),
     Case("nonlinear", "비선형 센서", "thermistor", "온도 센서", "측정 노이즈의 크기는 어디서나 같다",
          "서미스터는 뜨거울수록 둔해져, 같은 전압 잡음이 더 큰 온도 오차가 된다.", "local",
-         "온도가 변하는 폭", "°C", 4, 56, 4, 52, _nonlinear),
+         "온도가 변하는 폭", "°C", 4, 56, 4, 52, 3.5, 1.2, _nonlinear),
 )}
+
+
+def value_range(case: Case) -> tuple[float, float]:
+    """원인이 최대일 때 실제값의 범위. 화면의 추정 그래프 축에 쓴다."""
+    scenario, params = case.build(case.maximum)
+    truth = record(scenario, params, 0).truth
+    return float(truth.min()), float(truth.max())
+
+
 VARIANTS = {"kalman": "표준 KF", "robust": "이상치 대응 KF", "drift": "드리프트 대응 KF", "local": "비선형 대응 KF"}
 SETTINGS = (
     {"key": "gate", "label": "이상치 기준", "unit": "배", "minimum": 1.5, "maximum": 6, "step": 0.5, "default": 3,

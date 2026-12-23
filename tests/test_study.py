@@ -108,3 +108,11 @@ def test_run_is_reproducible_and_does_not_change_the_kalman_filter():
     np.testing.assert_array_equal(first["results"]["robust"]["estimate"], second["results"]["robust"]["estimate"])
     model, recording = setup("outlier", 6, 3)
     np.testing.assert_array_equal(first["results"]["kalman"]["estimate"], run_filter(KalmanFilter(model), recording)[0])
+
+
+@pytest.mark.parametrize("case", study.CASES.values(), ids=lambda c: c.key)
+def test_fixed_axes_fit_the_strongest_cause(case):
+    """원인이 최대일 때 표준 KF 의 오차가 고정한 축을 채우면서 넘치지 않는다."""
+    result = study.run(case.key, case.maximum, 0)["results"]["kalman"]
+    assert 0.4 * case.error_limit < result["max"] < case.error_limit
+    assert 0.4 * case.rmse_limit < result["rmse"] < case.rmse_limit

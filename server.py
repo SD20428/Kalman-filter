@@ -49,7 +49,8 @@ def describe() -> dict:
 
 def describe_study() -> dict:
     cases = [{k: v for k, v in vars(case).items() if k != "build"}
-             | {"unit": SCENARIOS[case.scenario].value_unit, "value_label": SCENARIOS[case.scenario].value_label}
+             | {"unit": SCENARIOS[case.scenario].value_unit, "value_label": SCENARIOS[case.scenario].value_label,
+                "value_range": study.value_range(case)}
              for case in study.CASES.values()]
     named = lambda items: [{"key": k, "name": n} for k, n in items.items()]
     return {"cases": cases, "variants": named(study.VARIANTS), "references": named(study.REFERENCES),
